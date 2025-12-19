@@ -1,377 +1,100 @@
 import time
 
+import yaml
 from prometheus_client import Gauge, start_http_server
 from pysolarmanv5 import PySolarmanV5
 
-# Inverter connection setup
-IP_OF_THE_INVERTER = "192.168.0.xxx"
-SERIAL_NUMBER = 0
-PORT = 8899
 
-modbus = PySolarmanV5(IP_OF_THE_INVERTER, SERIAL_NUMBER, port=PORT)
+# Load Configuration
+def load_config(file_path="config.yaml"):
+    with open(file_path, "r") as f:
+        return yaml.safe_load(f)
 
-# Sensor configuration based on YAML definition
-SENSORS = [
-    # Grid Parameters
-    {
-        "name": "grid_frequency",
-        "unit": "Hz",
-        "register": 0x0484,
-        "scale": 0.01,
-        "signed": False,
-    },
-    {
-        "name": "grid_power_total",
-        "unit": "kW",
-        "register": 0x0488,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "grid_voltage_l1",
-        "unit": "V",
-        "register": 0x048D,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "grid_current_l1",
-        "unit": "A",
-        "register": 0x048E,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "grid_voltage_l2",
-        "unit": "V",
-        "register": 0x0498,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "grid_current_l2",
-        "unit": "A",
-        "register": 0x0499,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "grid_voltage_l3",
-        "unit": "V",
-        "register": 0x04A3,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "grid_current_l3",
-        "unit": "A",
-        "register": 0x04A4,
-        "scale": 0.01,
-        "signed": True,
-    },
-    # Load Parameters
-    {
-        "name": "load_frequency",
-        "unit": "Hz",
-        "register": 0x0507,
-        "scale": 0.01,
-        "signed": False,
-    },
-    {
-        "name": "load_power_total",
-        "unit": "kW",
-        "register": 0x504,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "load_voltage_l1",
-        "unit": "V",
-        "register": 0x050A,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "load_current_l1",
-        "unit": "A",
-        "register": 0x050B,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "load_voltage_l2",
-        "unit": "V",
-        "register": 0x0512,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "load_current_l2",
-        "unit": "A",
-        "register": 0x0513,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "load_voltage_l3",
-        "unit": "V",
-        "register": 0x051A,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "load_current_l3",
-        "unit": "A",
-        "register": 0x051B,
-        "scale": 0.01,
-        "signed": True,
-    },
-    # Battery Parameters
-    #  battery 1
-    {
-        "name": "bat1_voltage",
-        "unit": "V",
-        "register": 0x604,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "bat1_current",
-        "unit": "A",
-        "register": 0x605,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "bat1_power",
-        "unit": "kW",
-        "register": 0x606,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "bat1_temp",
-        "unit": "dC",
-        "register": 0x607,
-        "scale": 1.0,
-        "signed": True,
-    },
-    {
-        "name": "bat1_soc",
-        "unit": "percent",
-        "register": 0x608,
-        "scale": 0.01,
-        "signed": False,
-    },
-    {
-        "name": "bat1_soh",
-        "unit": "percent",
-        "register": 0x609,
-        "scale": 0.01,
-        "signed": False,
-    },
-    #  battery 2
-    {
-        "name": "bat2_voltage",
-        "unit": "V",
-        "register": 0x60B,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "bat2_current",
-        "unit": "A",
-        "register": 0x60C,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "bat2_power",
-        "unit": "kW",
-        "register": 0x60D,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "bat2_temp",
-        "unit": "dC",
-        "register": 0x60E,
-        "scale": 1.0,
-        "signed": True,
-    },
-    {
-        "name": "bat2_soc",
-        "unit": "percent",
-        "register": 0x60F,
-        "scale": 0.01,
-        "signed": False,
-    },
-    {
-        "name": "bat2_soh",
-        "unit": "percent",
-        "register": 0x610,
-        "scale": 0.01,
-        "signed": False,
-    },
-    # PV Parameters
-    {
-        "name": "pv1_power",
-        "unit": "kW",
-        "register": 0x0586,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "pv2_power",
-        "unit": "kW",
-        "register": 0x0589,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "pv1_voltage",
-        "unit": "V",
-        "register": 0x0584,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "pv1_current",
-        "unit": "A",
-        "register": 0x0585,
-        "scale": 0.01,
-        "signed": True,
-    },
-    {
-        "name": "pv2_voltage",
-        "unit": "V",
-        "register": 0x0587,
-        "scale": 0.1,
-        "signed": True,
-    },
-    {
-        "name": "pv2_current",
-        "unit": "A",
-        "register": 0x0588,
-        "scale": 0.01,
-        "signed": True,
-    },
-    # System Parameters
-    {
-        "name": "ambient1_temperature",
-        "unit": "dC",
-        "register": 0x0418,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "ambient2_temperature",
-        "unit": "dC",
-        "register": 0x0419,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "radiator1_temperature",
-        "unit": "dC",
-        "register": 0x041A,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "radiator2_temperature",
-        "unit": "dC",
-        "register": 0x041B,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "radiator3_temperature",
-        "unit": "dC",
-        "register": 0x041C,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "radiator4_temperature",
-        "unit": "dC",
-        "register": 0x041D,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "radiator5_temperature",
-        "unit": "dC",
-        "register": 0x041E,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "radiator6_temperature",
-        "unit": "dC",
-        "register": 0x041F,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "module1_temperature",
-        "unit": "dC",
-        "register": 0x0420,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "module2_temperature",
-        "unit": "dC",
-        "register": 0x0421,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "module3_temperature",
-        "unit": "dC",
-        "register": 0x0422,
-        "scale": 1,
-        "signed": True,
-    },
-    {
-        "name": "system_status",
-        "unit": "enum",
-        "register": 0x0404,
-        "scale": 1,
-        "signed": False,
-    },
-]
 
-# Create Prometheus metrics
+CONFIG = load_config()
+CONN = CONFIG["connection"]
+
+
+# Helper to group registers for efficiency
+def group_sensors(sensors, max_gap=10):
+    sorted_sensors = sorted(sensors, key=lambda x: x["register"])
+    groups = []
+    if not sorted_sensors:
+        return groups
+
+    current_group = [sorted_sensors[0]]
+    for i in range(1, len(sorted_sensors)):
+        if sorted_sensors[i]["register"] - (current_group[-1]["register"]) <= max_gap:
+            current_group.append(sorted_sensors[i])
+        else:
+            groups.append(current_group)
+            current_group = [sorted_sensors[i]]
+    groups.append(current_group)
+    return groups
+
+
+# Initialize Prometheus Metrics
 metrics = {}
-for sensor in SENSORS:
-    metrics[sensor["name"]] = Gauge(
-        sensor["name"],
-        f"{sensor['name'].replace('_', ' ').title()}",
-        unit=sensor["unit"],
+for s in CONFIG["sensors"]:
+    metrics[s["name"]] = Gauge(
+        s["name"], s["name"].replace("_", " ").title(), unit=s["unit"]
     )
 
-start_http_server(9998)
-modbus._auto_reconnect = True
+SENSOR_GROUPS = group_sensors(CONFIG["sensors"])
 
-fails = 0
-while True:
-    try:
-        for sensor in SENSORS:
-            reg = sensor["register"]
-            value = (
-                modbus.read_holding_register_formatted(reg, 1, signed=sensor["signed"])
-                * sensor["scale"]
+
+def main():
+    # Start Prometheus Exporter
+    start_http_server(CONFIG["prometheus"]["port"])
+    print(f"Metrics server started on port {CONFIG['prometheus']['port']}")
+
+    # Initialize Inverter Connection
+    while True:
+        try:
+            print(CONN)
+            modbus = PySolarmanV5(
+                CONN["ip"], CONN["serial"], port=CONN["port"], auto_reconnect=True
             )
-            metrics[sensor["name"]].set(value)
-        time.sleep(10)
-        fails = 0
-    except Exception as e:
-        fails += 1
-        if fails > 11:
-            modbus.disconnect()
-            modbus = PySolarmanV5(IP_OF_THE_INVERTER, SERIAL_NUMBER, port=PORT)  #
-            modbus._auto_reconnect = True
-        print(f"Error reading registers: {e}")
-        time.sleep(12)  # Wait longer before retrying after error
+            break
+        except Exception as e:
+            print(f"Failed to connect to pv system: {e}")
+            time.sleep(CONN["error_delay"])
+            pass
+
+    while True:
+        try:
+            for group in SENSOR_GROUPS:
+                start_reg = group[0]["register"]
+                count = (group[-1]["register"] - start_reg) + 1
+
+                # Bulk read range
+                raw_values = modbus.read_holding_registers(start_reg, count)
+                print(raw_values)
+
+                for sensor in group:
+                    idx = sensor["register"] - start_reg
+                    raw_val = raw_values[idx]
+
+                    # Manual signed conversion (Modbus registers are 16-bit)
+                    if sensor.get("signed") and raw_val > 32767:
+                        raw_val -= 65536
+
+                    metrics[sensor["name"]].set(raw_val * sensor["scale"])
+
+            time.sleep(CONN["scan_interval"])
+
+        except Exception as e:
+            print(f"Communication Error: {e}")
+            time.sleep(CONN["error_delay"])
+            # Re-init client if needed
+            try:
+                modbus.disconnect()
+                modbus = PySolarmanV5(
+                    CONN["ip"], CONN["serial"], port=CONN["port"], auto_reconnect=True
+                )
+            except:
+                pass
+
+
+if __name__ == "__main__":
+    main()
