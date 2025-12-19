@@ -2,98 +2,80 @@ import time
 
 import yaml
 from prometheus_client import Gauge, start_http_server
+
+# Standard Modbus Client
+from pymodbus.client import ModbusTcpClient
+
+# Solarman V5 Client
 from pysolarmanv5 import PySolarmanV5
 
 
-# Load Configuration
-def load_config(file_path="config.yaml"):
-    with open(file_path, "r") as f:
+class InverterClient:
+    """Wrapper to switch between Standard TCP and Solarman V5"""
+
+    def __init__(self, config):
+        self.conf = config
+        self.mode = config["protocol"].lower()
+        self.client = None
+        self.connect()
+
+    def connect(self):
+        if self.mode == "v5":
+            print(f"Connecting via Solarman V5 (SN: {self.conf['serial']})")
+            self.client = PySolarmanV5(
+                self.conf["ip"],
+                self.conf["serial"],
+                port=self.conf["port"],
+                auto_reconnect=True,
+            )
+        else:
+            print(f"Connecting via Standard Modbus TCP")
+            self.client = ModbusTcpClient(self.conf["ip"], port=self.conf["port"])
+            self.client.connect()
+
+    def read_registers(self, start_reg, count):
+        if self.mode == "v5":
+            return self.client.read_holding_registers(start_reg, count)
+        else:
+            # Pymodbus requires explicit slave ID
+            result = self.client.read_holding_registers(start_reg, count=count)
+            if result.isError():
+                raise Exception(f"Modbus Error: {result}")
+            return result.registers
+
+
+def load_config():
+    with open("config.yaml", "r") as f:
         return yaml.safe_load(f)
 
 
-CONFIG = load_config()
-CONN = CONFIG["connection"]
-
-
-# Helper to group registers for efficiency
-def group_sensors(sensors, max_gap=10):
-    sorted_sensors = sorted(sensors, key=lambda x: x["register"])
-    groups = []
-    if not sorted_sensors:
-        return groups
-
-    current_group = [sorted_sensors[0]]
-    for i in range(1, len(sorted_sensors)):
-        if sorted_sensors[i]["register"] - (current_group[-1]["register"]) <= max_gap:
-            current_group.append(sorted_sensors[i])
-        else:
-            groups.append(current_group)
-            current_group = [sorted_sensors[i]]
-    groups.append(current_group)
-    return groups
-
-
-# Initialize Prometheus Metrics
-metrics = {}
-for s in CONFIG["sensors"]:
-    metrics[s["name"]] = Gauge(
-        s["name"], s["name"].replace("_", " ").title(), unit=s["unit"]
-    )
-
-SENSOR_GROUPS = group_sensors(CONFIG["sensors"])
-
-
 def main():
-    # Start Prometheus Exporter
-    start_http_server(CONFIG["prometheus"]["port"])
-    print(f"Metrics server started on port {CONFIG['prometheus']['port']}")
+    conf = load_config()
+    start_http_server(conf["prometheus"]["port"])
 
-    # Initialize Inverter Connection
-    while True:
-        try:
-            print(CONN)
-            modbus = PySolarmanV5(
-                CONN["ip"], CONN["serial"], port=CONN["port"], auto_reconnect=True
-            )
-            break
-        except Exception as e:
-            print(f"Failed to connect to pv system: {e}")
-            time.sleep(CONN["error_delay"])
-            pass
+    inverter = InverterClient(conf["connection"])
+
+    # Setup Metrics
+    metrics = {
+        s["name"]: Gauge(s["name"], s["name"], unit=s["unit"]) for s in conf["sensors"]
+    }
 
     while True:
         try:
-            for group in SENSOR_GROUPS:
-                start_reg = group[0]["register"]
-                count = (group[-1]["register"] - start_reg) + 1
+            for s in conf["sensors"]:
+                vals = inverter.read_registers(s["register"], 1)
+                raw_val = vals[0]
 
-                # Bulk read range
-                raw_values = modbus.read_holding_registers(start_reg, count)
-                print(raw_values)
+                if s.get("signed") and raw_val > 32767:
+                    raw_val -= 65536
 
-                for sensor in group:
-                    idx = sensor["register"] - start_reg
-                    raw_val = raw_values[idx]
+                metrics[s["name"]].set(raw_val * s["scale"])
 
-                    # Manual signed conversion (Modbus registers are 16-bit)
-                    if sensor.get("signed") and raw_val > 32767:
-                        raw_val -= 65536
-
-                    metrics[sensor["name"]].set(raw_val * sensor["scale"])
-
-            time.sleep(CONN["scan_interval"])
-
+            time.sleep(conf["connection"]["scan_interval"])
         except Exception as e:
-            print(f"Communication Error: {e}")
-            time.sleep(CONN["error_delay"])
-            # Re-init client if needed
-            try:
-                modbus.disconnect()
-                modbus = PySolarmanV5(
-                    CONN["ip"], CONN["serial"], port=CONN["port"], auto_reconnect=True
-                )
-            except:
-                pass
+            print(f"Error: {e}")
+            time.sleep(conf["connection"]["error_delay"])
+            inverter.connect()  # Re-attempt connection
 
 
 if __name__ == "__main__":

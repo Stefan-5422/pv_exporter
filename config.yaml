@@ -1,5 +1,5 @@
 connection:
-  ip: "192.168.0.00"
+  ip: "192.168.0.10"
   serial: 0
   port: 8899
   scan_interval: 10
